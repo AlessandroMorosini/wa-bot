@@ -6,24 +6,17 @@ Send a link to a WhatsApp number. The bot fetches the page, asks an LLM for a ti
 WhatsApp message -> Meta webhook -> bot.py -> LLM -> Notion row -> WhatsApp reply
 ```
 
-One Python file, standard library only, no dependencies. Python 3.9 or newer.
+One Python file, standard library only, Python 3.9+.
 
-The summarizer is DeepSeek because it is cheap: one call per link, a fraction of a cent. `summarize()` posts the standard OpenAI chat-completions shape, so any provider with a compatible endpoint (OpenAI, Groq, OpenRouter, a local server) is a three-line change in `bot.py`: the URL, the model name, and the key. The Anthropic API has a different request shape and needs a slightly bigger edit.
-
-## What you need
-
-- A Facebook account (for the Meta developer app and the free WhatsApp test number).
-- A Notion workspace.
-- A DeepSeek API key, or another LLM key.
-- A machine that can run the bot with a public HTTPS URL. ngrok on a laptop is enough to start.
-
-The whole setup takes about 45 minutes and costs nothing. You will collect 7 values and paste them into `.env`.
+The summarizer is DeepSeek because it is cheap (a fraction of a cent per link). `summarize()` posts the standard OpenAI chat-completions shape, so any compatible provider (OpenAI, Groq, OpenRouter, a local server) is a change of URL, model name and key in `bot.py`.
 
 ## Setup
 
+You will collect 7 values for `.env`. Nothing here costs money.
+
 ### 1. Notion
 
-Create a database with these properties. Names and types must match exactly; `bot.py` writes to them by name.
+Create a database with these properties. Names and types must match exactly.
 
 | Property | Type | Options |
 |---|---|---|
@@ -34,118 +27,83 @@ Create a database with these properties. Names and types must match exactly; `bo
 | Status | Select | `Unread`, `Read` |
 | Summary | Text | |
 
-To change the topics or types, edit the `TOPICS` and `TYPES` lists at the top of `bot.py` and the select options in Notion together. The model is asked to pick from those lists; anything outside them is filed as `Other`.
+To change topics or types, edit `TOPICS` / `TYPES` in `bot.py` and the Notion options together.
 
-Then:
-
-1. Copy the database id from its URL. It is the 32 hex characters after the last `/` and before `?v=`. This is `NOTION_DB_ID`.
-2. Open https://www.notion.so/developers/tokens, click **New token**, tick **Notion API**, create it. Copy the token now; Notion never shows it again. This is `NOTION_TOKEN`. The token acts as you, so it already has access to the database.
+- `NOTION_DB_ID`: the 32 hex characters in the database URL, between the last `/` and `?v=`.
+- `NOTION_TOKEN`: https://www.notion.so/developers/tokens, **New token**, tick **Notion API**. Copy it now; it is shown once. It acts as you, so it already sees the database.
 
 ### 2. LLM key
 
-https://platform.deepseek.com/api_keys, create a key. This is `DEEPSEEK_API_KEY`.
+`DEEPSEEK_API_KEY`: https://platform.deepseek.com/api_keys.
 
-### 3. Meta app and WhatsApp test number
+### 3. Meta app
 
-On Meta's side you create a developer app. The app comes with a free test phone number; that number is the bot. It can talk to at most 5 pre-approved numbers, and yours will be the one. No business verification, no phone number of your own.
+A Meta developer app comes with a free WhatsApp test number. That number is the bot. It can message up to 5 pre-approved numbers; yours will be one. No business verification needed. Turn on two-factor authentication on your Facebook account first, or some settings pages are blocked.
 
-If your Facebook account has no two-factor authentication, turn it on first. Meta blocks some settings pages without it. A brand-new Facebook account cannot create a business portfolio for about an hour.
+1. https://developers.facebook.com/apps/creation/. Use case **Connect with customers through WhatsApp** (or **Other** then type **Business**). Create a business portfolio when asked.
+2. Open the page with the test number (**WhatsApp -> API Setup**, or **Use cases -> Customize -> Try it out**; Meta moves it around).
+   - `WA_PHONE_ID`: the **Phone number ID** next to the test number. Also note the **WhatsApp Business Account ID** for step 6.
+   - **To -> Manage phone number list**: add your number, enter the code sent to your phone.
+   - `MY_NUMBER`: your number as digits only, country code first, no plus (`393331234567`, `16175551234`). The bot ignores every other sender, so a typo here means silence.
+   - `WA_TOKEN`: **Generate access token**. Expires in 24h; step 7 replaces it.
+   - **Send message**, then reply anything to the `hello_world` that arrives. That chat is where you send links.
+3. `WA_APP_SECRET`: **App settings -> Basic -> App secret -> Show**.
+4. `WA_VERIFY_TOKEN`: any string you invent. You paste it in `.env` and in the webhook form.
 
-**Create the app**
-
-1. https://developers.facebook.com/apps/creation/. App name anything, contact email yours, **Next**.
-2. Use case: **Connect with customers through WhatsApp**. If it is not offered, pick **Other**, then app type **Business**.
-3. Business: **Create a business portfolio**, any name. If you already own one, select it.
-4. Finish the wizard and open the dashboard. Meta changes this layout often. The WhatsApp screens live either under a **WhatsApp** entry in the left sidebar or under **Use cases -> Customize**. Both lead to the same two pages: one with the test number and a token, one with the webhook configuration.
-
-**Test number, your number, temporary token**
-
-On the page with the test number (called **API Setup**, or **Step 1: Try it out**):
-
-1. **From** shows `Test number: +1 555 ...`. Next to it is **Phone number ID**, about 15 digits. Copy it. This is `WA_PHONE_ID`. Also note the **WhatsApp Business Account ID**; you need it once, in step 6.
-2. **To**: open **Manage phone number list**, add your WhatsApp number, type the 6-digit code that arrives on your phone.
-3. Write your number down the way the bot needs it: digits only, country code first, no plus, no spaces. Italy: `393331234567`. US: `16175551234`. This is `MY_NUMBER`. A typo here is the most common reason the bot stays silent, because it ignores every other sender.
-4. **Generate access token**, allow everything it asks, copy the token. This is `WA_TOKEN` for now. It expires in 24 hours; step 7 replaces it.
-5. **Send message**. A `hello_world` template arrives on your phone from the test number. Reply anything to it. That chat is where you will send links.
-
-**App secret and verify token**
-
-1. Left sidebar **App settings -> Basic -> App secret -> Show**. This is `WA_APP_SECRET`. The bot uses it to check that webhook calls come from Meta.
-2. Invent a random string, e.g. `mango-tiger-4471`. This is `WA_VERIFY_TOKEN`. You paste it in `.env` and once more in Meta's webhook form; Meta uses it to prove the URL is yours.
-
-### 4. Run the bot
+### 4. Run
 
 ```sh
-git clone https://github.com/AlessandroMorosini/wa-bot.git
-cd wa-bot
-cp .env.example .env
-# paste the 7 values into .env; no spaces around the =
+git clone https://github.com/AlessandroMorosini/wa-bot.git && cd wa-bot
+cp .env.example .env      # fill in the 7 values, no spaces around =
 set -a; source .env; set +a
-python3 bot.py        # prints "listening on :8080"
+python3 bot.py            # listening on :8080
 ```
 
-`missing env vars: X` means that value is empty in `.env`.
-
-In a second terminal, expose port 8080 with ngrok:
+In a second terminal, expose the port. Free ngrok accounts get one static domain at https://dashboard.ngrok.com/domains.
 
 ```sh
-brew install ngrok    # or https://ngrok.com/download
-ngrok config add-authtoken <token from https://dashboard.ngrok.com/get-started/your-authtoken>
+brew install ngrok
+ngrok config add-authtoken <from https://dashboard.ngrok.com/get-started/your-authtoken>
 ngrok http 8080 --url https://<your-domain>.ngrok-free.app
 ```
 
-Free ngrok accounts get one static domain at https://dashboard.ngrok.com/domains. Use it, so the URL survives restarts.
+### 5. Webhook
 
-### 5. Point Meta at the bot
+With both terminals running: your app, **WhatsApp -> Configuration** (or **Production setup -> Configure webhooks**).
 
-Both terminals must be running; Meta calls the URL the moment you click Verify.
+- Callback URL `https://<your-domain>.ngrok-free.app/`, verify token from `.env`, **Verify and save**. The bot logs `GET ... 200`; a `403` means the token differs.
+- **Webhook fields -> Manage**: subscribe to **messages**.
 
-1. Your app, **WhatsApp -> Configuration** (or **Step 2: Production setup -> Configure webhooks**).
-2. **Callback URL**: `https://<your-domain>.ngrok-free.app/`. **Verify token**: the string from `.env`. **Verify and save**.
-   The bot terminal shows `GET /?hub.mode=subscribe... 200`. A `403` means the verify token differs. No line at all means ngrok or the bot is not running.
-3. **Webhook fields -> Manage**: subscribe to **messages**.
+### 6. Subscribe the app to the account
 
-### 6. Subscribe the app to the WhatsApp account
-
-Verification alone does not deliver messages. Run this once, with the temporary token from step 3 and the WhatsApp Business Account ID:
+Without this, verification passes but no messages arrive.
 
 ```sh
-curl -X POST "https://graph.facebook.com/v25.0/<WABA_ID>/subscribed_apps" \
-  -H "Authorization: Bearer $WA_TOKEN"
-# -> {"success":true}
+curl -X POST "https://graph.facebook.com/v25.0/<WABA_ID>/subscribed_apps" -H "Authorization: Bearer $WA_TOKEN"
+# {"success":true}
 ```
 
-Now send a link from your phone. Within about 10 seconds you get `Saved [Topic / type] Title` back and a row appears in Notion.
+Send a link from your phone. Within about 10 seconds you get `Saved [Topic / type] Title` and a row in Notion.
 
 ### 7. Permanent token
 
-The temporary token dies after 24 hours. Replace it with a system user token that never expires.
+https://business.facebook.com/settings/system-users: **Add** a system user with role **Admin**. **Assign assets**: your app with **Manage app**, your WhatsApp account with **Manage WhatsApp Business accounts**. **Generate token**: your app, expiration **Never**, permissions `whatsapp_business_messaging` and `whatsapp_business_management`. Put it in `.env` as `WA_TOKEN` and restart the bot.
 
-1. https://business.facebook.com/settings/system-users. **Add**, name it, role **Admin**.
-2. **Assign assets**: under **Apps** tick your app with **Manage app**; under **WhatsApp accounts** tick your account with **Manage WhatsApp Business accounts**.
-3. **Generate token**: your app, expiration **Never**, permissions `whatsapp_business_messaging` and `whatsapp_business_management`. Copy it; it is shown once.
-4. Put it in `.env` as `WA_TOKEN`, restart the bot.
+## Replies
 
-## Using it
-
-- Send a link: filed, with a summary in the Summary column. Several links in one message all get filed.
-- Send the same link again: `Already saved`.
-- Send plain text: the bot replies with the link to your Notion database.
-
-Replies that mean something went wrong:
-
-- `Saved ... (page blocked, guessed from URL)`: the site refused the fetch (common for sites with bot walls). The model filed it from the URL alone.
-- `Saved ... (no summary: HTTPError)`: the LLM call failed; the link is filed with a title made from the URL. On every link, this usually means the API key is wrong or out of credit.
-- `Failed to save (HTTPError), link kept in this chat`: Notion rejected the write. Usually a wrong token, or the database properties do not match the table above.
-- Silence: the message never reached the bot. Check `MY_NUMBER`, the **messages** subscription, step 6, and that ngrok is up.
+- `Saved [Topic / type] Title`: filed with a summary.
+- `Already saved: <url>`: duplicate.
+- Plain text gets the link to your database.
+- `Saved ... (page blocked, guessed from URL)`: the site refused the fetch; filed from the URL alone.
+- `Saved ... (no summary: HTTPError)`: LLM call failed; filed with a title made from the URL. On every link: bad key or no credit.
+- `Failed to save (...)`: Notion rejected the write. Bad token, or properties do not match the table above.
+- Silence: check `MY_NUMBER`, the **messages** subscription, step 6, and that ngrok is up.
 
 ## Keeping it running
 
-The bot only works while the process and the tunnel are up. Two options.
+Any always-on host works: set the env vars, run `python3 bot.py`, point the Meta callback URL at its HTTPS address, verify again. No ngrok needed.
 
-**A small always-on host** (any VPS, Fly.io, Railway). Copy the folder, set the env vars, run `python3 bot.py`, point the Meta callback URL at the host's HTTPS address and verify again. No ngrok needed.
-
-**Your Mac, via launchd.** Two user agents in `~/Library/LaunchAgents/` start the bot and ngrok at login and restart them if they crash. The bot one:
+On a Mac, two launchd user agents in `~/Library/LaunchAgents/` keep the bot and ngrok up across logins and crashes:
 
 ```xml
 <?xml version="1.0" encoding="UTF-8"?>
@@ -163,25 +121,6 @@ The bot only works while the process and the tunnel are up. Two options.
 </dict></plist>
 ```
 
-The ngrok one is the same with `ProgramArguments` set to `/opt/homebrew/bin/ngrok http 8080 --url https://<your-domain>.ngrok-free.app --log stdout`. Then:
+Same file for ngrok with `ProgramArguments` = `/opt/homebrew/bin/ngrok http 8080 --url https://<your-domain>.ngrok-free.app --log stdout`. Then `mkdir logs` and `launchctl bootstrap gui/$(id -u) <plist>` for each. Restart after editing `.env` with `launchctl kickstart -k gui/$(id -u)/com.example.wa-bot`, stop with `launchctl bootout`.
 
-```sh
-mkdir -p logs
-launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.example.wa-bot.plist
-launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.example.wa-bot-ngrok.plist
-
-launchctl list | grep wa-bot                          # running? both lines show a PID
-tail -f logs/bot.log                                  # what is it doing
-launchctl kickstart -k gui/$(id -u)/com.example.wa-bot   # restart after editing .env
-launchctl bootout gui/$(id -u)/com.example.wa-bot     # stop
-```
-
-Two macOS details. launchd jobs cannot read files under `~/Desktop`, `~/Documents` or `~/Downloads`, so keep the folder somewhere like `~/wa-bot`. And the bot is down while the Mac sleeps; Meta retries delivery with growing gaps for days, so links sent meanwhile are filed after it wakes, up to an hour later.
-
-## Tests
-
-```sh
-python3 test_bot.py   # prints "ok"
-```
-
-Runs offline. It starts the server on a random port and stubs the LLM, Notion and WhatsApp calls. It covers the verify handshake, signature checking, filing, duplicates, ignored senders, the help reply, and every failure path.
+Keep the folder outside `~/Desktop`, `~/Documents` and `~/Downloads`; launchd jobs cannot read them. The bot is down while the Mac sleeps; Meta retries for days, so links sent meanwhile are filed after it wakes.
