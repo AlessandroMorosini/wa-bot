@@ -33,7 +33,8 @@ TYPES = ["article", "podcast", "video", "paper", "other"]
 PROMPT = (
     "You file links into a personal reading list. Given a URL and the page's extracted text, reply with json only, exactly this shape: "
     '{"title": "the item\'s real title", "topic": one of ' + json.dumps(TOPICS) + ', "type": one of ' + json.dumps(TYPES) + ', '
-    '"summary": "two plain sentences: what it is and why it might be worth the time"}. '
+    '"summary": "two plain sentences: what it is and why it might be worth the time", '
+    '"minutes": integer, estimated time to read, listen to or watch the whole thing}. '
     "If the text is thin or looks like a bot wall, infer what you can from the URL."
 )
 URL_RE = re.compile(r"https?://[^\s<>\"']+")
@@ -51,7 +52,7 @@ def fetch_text(url):
     body = re.sub(r"<[^>]+>", " ", body)
     text = " ".join(metas) + "\n" + body
     text = html.unescape(re.sub(r"\s+", " ", text))
-    return text[:8000]
+    return f"(the full page has about {len(body.split())} words)\n" + text[:8000]
 
 
 def summarize(url, text):
@@ -73,6 +74,7 @@ def summarize(url, text):
         "topic": meta.get("topic") if meta.get("topic") in TOPICS else "Other",
         "type": meta.get("type") if meta.get("type") in TYPES else "other",
         "summary": str(meta.get("summary") or ""),
+        "minutes": int(m.group()) if (m := re.search(r"\d+", str(meta.get("minutes", "")))) else None,
     }
 
 
@@ -81,7 +83,7 @@ def fallback_meta(url):
     p = urllib.parse.urlparse(url)
     slug = p.path.rstrip("/").rsplit("/", 1)[-1]
     title = re.sub(r"[-_+]+", " ", urllib.parse.unquote(slug)).strip() or p.netloc
-    return {"title": title[:200], "topic": "Other", "type": "other", "summary": ""}
+    return {"title": title[:200], "topic": "Other", "type": "other", "summary": "", "minutes": None}
 
 
 # ---------- notion ----------
@@ -112,6 +114,7 @@ def save(url, meta):
             "Type": {"select": {"name": meta["type"]}},
             "Status": {"select": {"name": "Unread"}},
             "Summary": {"rich_text": [{"text": {"content": meta["summary"][:2000]}}]},
+            "Minutes": {"number": meta["minutes"]},
         },
     })
 
@@ -142,7 +145,8 @@ def handle_link(url):
         except Exception as e:  # save the bare link rather than drop it
             meta, note = fallback_meta(url), f" (no summary: {type(e).__name__})"
         save(url, meta)
-        send_whatsapp(f"Saved [{meta['topic']} / {meta['type']}] {meta['title']}{note}")
+        mins = f" ~{meta['minutes']} min" if meta["minutes"] else ""
+        send_whatsapp(f"Saved [{meta['topic']} / {meta['type']}{mins}] {meta['title']}{note}")
     except Exception as e:  # Notion down / not connected: say so instead of going silent
         send_whatsapp(f"Failed to save ({type(e).__name__}), link kept in this chat: {url}")
 

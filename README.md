@@ -24,8 +24,9 @@ Create a database with these properties. Names and types must match exactly.
 | URL | URL | |
 | Topic | Select | `AI/ML`, `Research`, `Coding`, `Productivity`, `Finance`, `Health`, `Science`, `Culture`, `Other` |
 | Type | Select | `article`, `podcast`, `video`, `paper`, `other` |
-| Status | Select | `Unread`, `Read` |
+| Status | Select | `Unread`, `Done` |
 | Summary | Text | |
+| Minutes | Number | estimated reading or listening time |
 
 To change topics or types, edit `TOPICS` / `TYPES` in `bot.py` and the Notion options together.
 
@@ -91,7 +92,7 @@ https://business.facebook.com/settings/system-users: **Add** a system user with 
 
 ## Replies
 
-- `Saved [Topic / type] Title`: filed with a summary.
+- `Saved [Topic / type ~N min] Title`: filed with a summary and an estimated time.
 - `Already saved: <url>`: duplicate.
 - Plain text gets the link to your database.
 - `Saved ... (page blocked, guessed from URL)`: the site refused the fetch; filed from the URL alone.
